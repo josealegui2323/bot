@@ -1,0 +1,77 @@
+using cAlgo.API;
+using cAlgo.API.Indicators;
+
+namespace cAlgo.Robots
+{
+    [Robot(TimeZone = TimeZones.UTC, AccessRights = AccessRights.None)]
+    public class ConfirmacaoMultiTimeframe : Robot
+    {
+        // Parâmetros configuráveis
+        [Parameter("Período MA Rápida", DefaultValue = 21)]
+        public int PeriodoRapida { get; set; }
+
+        [Parameter("Período MA Lenta", DefaultValue = 42)]
+        public int PeriodoLenta { get; set; }
+
+        [Parameter("Volume (lotes)", DefaultValue = 1000)]
+        public int Volume { get; set; }
+
+        [Parameter("Take Profit (pips)", DefaultValue = 10)]
+        public int TakeProfit { get; set; }
+
+        [Parameter("Stop Loss (pips)", DefaultValue = 0)]
+        public int StopLoss { get; set; }
+
+        private MovingAverage maRapida;
+        private MovingAverage maLenta;
+
+        private Bars tf5m;
+        private Bars tf15m;
+
+        protected override void OnStart()
+        {
+            if (Positions.Count > 0)
+            return;
+            // Médias móveis exponenciais no M1
+            maRapida = Indicators.MovingAverage(Bars.ClosePrices, PeriodoRapida, MovingAverageType.Exponential);
+            maLenta = Indicators.MovingAverage(Bars.ClosePrices, PeriodoLenta, MovingAverageType.Exponential);
+
+            // Séries de preços para 5m e 15m
+            tf5m = MarketData.GetBars(TimeFrame.Minute5);
+            tf15m = MarketData.GetBars(TimeFrame.Minute15);
+        }
+
+        protected override void OnBar()
+        {
+            if (Positions.Count > 0)
+            return;
+            // Sinal das médias no M1
+            bool sinalCompra = maRapida.Result.Last(1) > maLenta.Result.Last(1);
+            bool sinalVenda = maRapida.Result.Last(1) < maLenta.Result.Last(1);
+
+            // Confirmação por candle
+            bool candleM1Alta = Bars.ClosePrices.Last(1) > Bars.OpenPrices.Last(1);
+            bool candleM1Baixa = Bars.ClosePrices.Last(1) < Bars.OpenPrices.Last(1);
+
+            bool candleM5Alta = tf5m.ClosePrices.Last(1) > tf5m.OpenPrices.Last(1);
+            bool candleM5Baixa = tf5m.ClosePrices.Last(1) < tf5m.OpenPrices.Last(1);
+
+            bool candleM15Alta = tf15m.ClosePrices.Last(1) > tf15m.OpenPrices.Last(1);
+            bool candleM15Baixa = tf15m.ClosePrices.Last(1) < tf15m.OpenPrices.Last(1);
+
+            // Compra confirmada
+            if (sinalCompra && candleM1Alta && candleM5Alta && candleM15Alta)
+            {
+                ExecuteMarketOrder(TradeType.Buy, SymbolName, Volume, "CompraConfirmada", StopLoss, TakeProfit);
+                Print("Compra executada!");
+            }
+
+            // Venda confirmada
+            if (sinalVenda && candleM1Baixa && candleM5Baixa && candleM15Baixa)
+            {
+                ExecuteMarketOrder(TradeType.Sell, SymbolName, Volume, "VendaConfirmada", StopLoss, TakeProfit);
+                Print("Venda executada!");
+            }
+        }
+    }
+}
